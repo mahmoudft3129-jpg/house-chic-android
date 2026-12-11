@@ -1,0 +1,34 @@
+name: HouseChic iOS
+on:
+  push:
+    branches: [main]
+    paths: ['iOS/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ios:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: iOS
+    steps:
+      - uses: actions/checkout@v4
+      - name: Xcode version
+        run: xcodebuild -version
+      - name: Generate icon
+        run: |
+          swift icon.swift HouseChic/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+          sips -z 1024 1024 HouseChic/Assets.xcassets/AppIcon.appiconset/AppIcon.png
+      - name: Compile unsigned device build
+        run: |
+          set -o pipefail
+          xcodebuild -project HouseChic.xcodeproj -target HouseChic -configuration Release -sdk iphoneos CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CONFIGURATION_BUILD_DIR="$PWD/output" build
+          test -f output/HouseChic.app/HouseChic
+          ditto -c -k --keepParent output/HouseChic.app output/HouseChic-Unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HouseChic-iOS-Unsigned
+          path: iOS/output/HouseChic-Unsigned.zip
+          if-no-files-found: error
