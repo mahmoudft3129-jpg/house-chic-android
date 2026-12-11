@@ -23,21 +23,42 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install Android SDK 35 using hosted runner tools
+      - name: Install Android SDK 35
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDKMANAGER" ]; then SDKMANAGER=$(command -v sdkmanager); fi
           "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0'
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-      - run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - name: Compile with official Android SDK tools (no Maven dependencies)
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          PLATFORM="$ANDROID_HOME/platforms/android-35/android.jar"
+          SRC=app/src/main
+          OUT="$PWD/sdk-build"
+          mkdir -p "$OUT"/{generated,classes,dex}
+          sed 's/<manifest /<manifest package="ir.housechic.mobile" /' "$SRC/AndroidManifest.xml" > "$OUT/AndroidManifest.xml"
+          "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/resources.zip"
+          "$BT/aapt2" link -I "$PLATFORM" --manifest "$OUT/AndroidManifest.xml" --java "$OUT/generated" --min-sdk-version 23 --target-sdk-version 35 --version-code 5 --version-name 2.2 -o "$OUT/unsigned.apk" "$OUT/resources.zip"
+          find "$SRC/java" "$OUT/generated" -name '*.java' -print > "$OUT/sources.txt"
+          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLATFORM" -d "$OUT/classes" @"$OUT/sources.txt"
+          jar cf "$OUT/classes.jar" -C "$OUT/classes" .
+          "$BT/d8" --release --min-api 23 --lib "$PLATFORM" --output "$OUT/dex" "$OUT/classes.jar"
+          zip -j "$OUT/unsigned.apk" "$OUT"/dex/classes*.dex
+          "$BT/zipalign" -f -P 16 4 "$OUT/unsigned.apk" "$OUT/aligned.apk"
+          "$BT/aapt2" dump badging "$OUT/aligned.apk"
+      - name: Sign and verify test APK
+        run: |
+          set -euo pipefail
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/housechic-test.jks" -storepass android -keypass android -alias androiddebugkey -dname "CN=Android Debug,O=Android,C=US" -keyalg RSA -keysize 2048 -validity 3650
+          "$BT/apksigner" sign --ks "$RUNNER_TEMP/housechic-test.jks" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out sdk-build/HouseChic-Test.apk sdk-build/aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs sdk-build/HouseChic-Test.apk
+          "$BT/zipalign" -c -P 16 4 sdk-build/HouseChic-Test.apk
       - uses: actions/upload-artifact@v4
         with:
           name: HouseChic-Test-APK
-          path: Android/app/build/outputs/apk/debug/app-debug.apk
+          path: Android/sdk-build/HouseChic-Test.apk
           if-no-files-found: error
       - name: Build signed release
         if: github.event_name == 'workflow_dispatch' && inputs.release
@@ -53,11 +74,13 @@ jobs:
           export HC_KEYSTORE="$RUNNER_TEMP/housechic-release.jks"
           trap 'rm -f "$HC_KEYSTORE"' EXIT
           printf '%s' "$HC_KEYSTORE_BASE64" | base64 --decode > "$HC_KEYSTORE"
-          gradle --no-daemon :app:assembleRelease :app:lintRelease
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          "$BT/apksigner" sign --ks "$HC_KEYSTORE" --ks-key-alias "$HC_KEY_ALIAS" --ks-pass env:HC_STORE_PASSWORD --key-pass env:HC_KEY_PASSWORD --out sdk-build/HouseChic-Release.apk sdk-build/aligned.apk
+          "$BT/apksigner" verify --verbose --print-certs sdk-build/HouseChic-Release.apk
+          "$BT/zipalign" -c -P 16 4 sdk-build/HouseChic-Release.apk
       - uses: actions/upload-artifact@v4
         if: github.event_name == 'workflow_dispatch' && inputs.release
         with:
           name: HouseChic-Bazaar-Release-APK
-          path: Android/app/build/outputs/apk/release/app-release.apk
+          path: Android/sdk-build/HouseChic-Release.apk
           if-no-files-found: error
