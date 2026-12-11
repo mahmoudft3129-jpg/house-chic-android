@@ -1,0 +1,3 @@
+# House Chic iOS 2.2
+iOS 16+, SwiftUI and WKWebView. Live store: https://www.housechic.ir/.
+Run swift icon.swift HouseChic/Assets.xcassets/AppIcon.appiconset/AppIcon.png on macOS before opening HouseChic.xcodeproj. Select your own Apple development team in Signing & Capabilities. CI builds an unsigned device app, not an installable IPA. To distribute, use Xcode Archive and App Store Connect/TestFlight with your own signing credentials. Verify store checkout, payment, account deletion, actual privacy disclosures and Apple review requirements. Native shell wraps web content; approval is not guaranteed. No keys should be committed.
