@@ -41,7 +41,7 @@ jobs:
           "$BT/aapt2" compile --dir "$SRC/res" -o "$OUT/resources.zip"
           "$BT/aapt2" link -I "$PLATFORM" --manifest "$OUT/AndroidManifest.xml" --java "$OUT/generated" --min-sdk-version 23 --target-sdk-version 35 --version-code 5 --version-name 2.2 -o "$OUT/unsigned.apk" "$OUT/resources.zip"
           find "$SRC/java" "$OUT/generated" -name '*.java' -print > "$OUT/sources.txt"
-          javac -encoding UTF-8 -source 8 -target 8 -bootclasspath "$PLATFORM" -d "$OUT/classes" @"$OUT/sources.txt"
+          javac -encoding UTF-8 --release 8 -classpath "$PLATFORM" -d "$OUT/classes" @"$OUT/sources.txt"
           jar cf "$OUT/classes.jar" -C "$OUT/classes" .
           "$BT/d8" --release --min-api 23 --lib "$PLATFORM" --output "$OUT/dex" "$OUT/classes.jar"
           zip -j "$OUT/unsigned.apk" "$OUT"/dex/classes*.dex
