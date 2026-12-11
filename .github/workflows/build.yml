@@ -1,0 +1,59 @@
+name: HouseChic Android APK
+on:
+  push:
+    branches: [main]
+    paths: ['Android/**', '.github/workflows/build.yml']
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Build signed release using owner secrets
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: Android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+      - run: '"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HouseChic-Test-APK
+          path: Android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+      - name: Build signed release
+        if: github.event_name == 'workflow_dispatch' && inputs.release
+        env:
+          HC_KEYSTORE_BASE64: ${{ secrets.HC_KEYSTORE_BASE64 }}
+          HC_STORE_PASSWORD: ${{ secrets.HC_STORE_PASSWORD }}
+          HC_KEY_ALIAS: ${{ secrets.HC_KEY_ALIAS }}
+          HC_KEY_PASSWORD: ${{ secrets.HC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$HC_KEYSTORE_BASE64" && test -n "$HC_STORE_PASSWORD" && test -n "$HC_KEY_ALIAS" && test -n "$HC_KEY_PASSWORD"
+          umask 077
+          export HC_KEYSTORE="$RUNNER_TEMP/housechic-release.jks"
+          trap 'rm -f "$HC_KEYSTORE"' EXIT
+          printf '%s' "$HC_KEYSTORE_BASE64" | base64 --decode > "$HC_KEYSTORE"
+          gradle --no-daemon :app:assembleRelease :app:lintRelease
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.release
+        with:
+          name: HouseChic-Bazaar-Release-APK
+          path: Android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
